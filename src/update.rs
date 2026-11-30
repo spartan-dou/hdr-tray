@@ -260,6 +260,42 @@ pub fn install_now() {
     });
 }
 
+/// Propose la version `v` : installation en un clic, ou page de téléchargement pour une copie portable/MSI.
+fn offer(v: &str) {
+    let intro = format!("{} {v} {}", tr("La version", "Version"), tr("est disponible.", "is available."));
+    if can_install() {
+        let t = format!("{intro}\n{}", tr("L'installer maintenant ?", "Install it now?"));
+        if message(&t, MB_YESNO | MB_ICONINFORMATION) == IDYES {
+            match install_pending() {
+                Check::Updating(v) => updating_message(&v),
+                _ => {
+                    message(tr("Échec de l'installation de la mise à jour.", "The update could not be installed."), MB_ICONWARNING);
+                }
+            }
+        }
+    } else {
+        let t = format!(
+            "{intro}\n{}",
+            tr(
+                "Cette copie ne se met pas à jour toute seule (portable ou MSI).\nOuvrir la page de téléchargement ?",
+                "This copy does not update itself (portable or MSI).\nOpen the download page?"
+            )
+        );
+        if message(&t, MB_YESNO | MB_ICONINFORMATION) == IDYES {
+            let _ = Command::new("explorer").arg(format!("https://github.com/{REPO}/releases/latest")).spawn();
+        }
+    }
+}
+
+/// Clic sur la notification « mise à jour disponible » : propose la version trouvée.
+pub fn offer_pending() {
+    thread::spawn(|| {
+        if let Some(v) = pending() {
+            offer(&v);
+        }
+    });
+}
+
 pub fn check_manually() {
     thread::spawn(|| {
         match check(settings::update_mode() == UpdateMode::Auto) {
@@ -268,28 +304,7 @@ pub fn check_manually() {
                 message(&t, MB_ICONINFORMATION);
             }
             Check::Updating(v) => updating_message(&v),
-            Check::Available(v) if can_install() => {
-                let t = format!("{} {v} {}", tr("La version", "Version"), tr("est disponible.\nL'installer maintenant ?", "is available.\nInstall it now?"));
-                if message(&t, MB_YESNO | MB_ICONINFORMATION) == IDYES {
-                    match install_pending() {
-                        Check::Updating(v) => updating_message(&v),
-                        _ => {
-                            message(tr("Échec de l'installation de la mise à jour.", "The update could not be installed."), MB_ICONWARNING);
-                        }
-                    }
-                }
-            }
-            Check::Available(v) => {
-                let t = format!(
-                    "{} {v} {}\nhttps://github.com/{REPO}/releases/latest",
-                    tr("La version", "Version"),
-                    tr(
-                        "est disponible.\nCette copie ne se met pas à jour toute seule (portable ou MSI) : téléchargez-la sur",
-                        "is available.\nThis copy does not update itself (portable or MSI): download it from"
-                    )
-                );
-                message(&t, MB_ICONINFORMATION);
-            }
+            Check::Available(v) => offer(&v),
             Check::Failed => {
                 message(
                     tr(

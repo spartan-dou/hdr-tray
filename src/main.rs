@@ -218,6 +218,9 @@ static ADDED: AtomicBool = AtomicBool::new(false);
 static LIGHT: AtomicBool = AtomicBool::new(false);
 // Bulle à afficher une fois l'icône posée : 0 aucune, 1 premier lancement, 2 mise à jour
 static NOTICE: AtomicU8 = AtomicU8::new(0);
+/// Vrai tant que la dernière bulle affichée est « mise à jour disponible » (clic = proposer l'installation).
+static UPDATE_BALLOON: AtomicBool = AtomicBool::new(false);
+const NIN_BALLOONUSERCLICK: u32 = 0x405;
 static AUTO_ACTIVE: AtomicBool = AtomicBool::new(false);
 static AUTO_RESTORE_OFF: AtomicBool = AtomicBool::new(false);
 // Dernière source vue par le mode « selon l'alimentation » : 0 inconnue, 1 batterie, 2 secteur
@@ -294,6 +297,7 @@ unsafe fn update_tray(add: bool) {
 }
 
 unsafe fn balloon(title: &str, text: &str) {
+    UPDATE_BALLOON.store(false, Relaxed);
     if !ADDED.load(Relaxed) {
         return;
     }
@@ -523,6 +527,7 @@ unsafe extern "system" fn wndproc(hwnd: Handle, msg: u32, wp: usize, lp: isize) 
             match lp as u32 {
                 WM_LBUTTONUP => toggle(),
                 WM_RBUTTONUP => show_menu(hwnd),
+                NIN_BALLOONUSERCLICK if UPDATE_BALLOON.swap(false, Relaxed) => update::offer_pending(),
                 _ => {}
             }
             0
@@ -538,8 +543,9 @@ unsafe extern "system" fn wndproc(hwnd: Handle, msg: u32, wp: usize, lp: isize) 
         update::WM_UPDATE_AVAILABLE => {
             if let Some(v) = update::pending() {
                 let text =
-                    format!("{} {v} {}", tr("La version", "Version"), tr("est disponible (clic droit sur l'icône).", "is available (right-click the icon)."));
+                    format!("{} {v} {}", tr("La version", "Version"), tr("est disponible (cliquez ici).", "is available (click here)."));
                 balloon("HDR Tray", &text);
+                UPDATE_BALLOON.store(true, Relaxed);
             }
             0
         }
