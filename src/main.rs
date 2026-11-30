@@ -216,7 +216,8 @@ static ICON: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static STATE: AtomicI32 = AtomicI32::new(-2);
 static ADDED: AtomicBool = AtomicBool::new(false);
 static LIGHT: AtomicBool = AtomicBool::new(false);
-static UPDATED_NOTICE: AtomicBool = AtomicBool::new(false);
+// Bulle à afficher une fois l'icône posée : 0 aucune, 1 premier lancement, 2 mise à jour
+static NOTICE: AtomicU8 = AtomicU8::new(0);
 static AUTO_ACTIVE: AtomicBool = AtomicBool::new(false);
 static AUTO_RESTORE_OFF: AtomicBool = AtomicBool::new(false);
 // Dernière source vue par le mode « selon l'alimentation » : 0 inconnue, 1 batterie, 2 secteur
@@ -321,8 +322,19 @@ unsafe fn refresh(force: bool) {
     } else if changed || force {
         update_tray(false);
     }
-    if ADDED.load(Relaxed) && UPDATED_NOTICE.swap(false, Relaxed) {
-        balloon("HDR Tray", &format!("{} {}", tr("Mis à jour vers la version", "Updated to version"), update::VERSION));
+    if ADDED.load(Relaxed) {
+        match NOTICE.swap(0, Relaxed) {
+            // Windows 11 range les nouvelles icônes sous la flèche ^ : sans cette bulle, rien ne semble se passer
+            1 => balloon(
+                "HDR Tray",
+                tr(
+                    "HDR Tray est lancé. Son icône est dans la zone de notification, à droite de la barre des tâches (sous la flèche ^ si elle est masquée).",
+                    "HDR Tray is running. Its icon is in the notification area, at the right of the taskbar (under the ^ arrow if it is hidden).",
+                ),
+            ),
+            2 => balloon("HDR Tray", &format!("{} {}", tr("Mis à jour vers la version", "Updated to version"), update::VERSION)),
+            _ => {}
+        }
     }
 }
 
@@ -564,6 +576,11 @@ fn main() {
             }
             return;
         }
+        // Passé par le paquet MSI à la fin d'une installation interactive (l'installeur NSIS écrit la clé lui-même).
+        // Avant le contrôle d'instance unique : la demande est prise en compte même si l'appli tourne déjà.
+        if std::env::args().any(|a| a == "--enable-startup") {
+            set_startup(true);
+        }
 
         CreateMutexW(null(), 0, wide("Local\\HDRTray-single-instance-rs").as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -593,9 +610,11 @@ fn main() {
         refresh(true);
         // Suit aussi les changements faits ailleurs (Win+Alt+B, Paramètres, jeux)
         SetTimer(hwnd, 1, CHECK_INTERVAL_MS, null());
-        // Après une mise à jour, prévient une fois (la version stockée change)
-        if let Some(prev) = settings::get_string("LastVersion") {
-            UPDATED_NOTICE.store(prev != update::VERSION, Relaxed);
+        // Au premier lancement, montre où est l'icône ; après une mise à jour, prévient une fois (la version stockée change)
+        match settings::get_string("LastVersion") {
+            None => NOTICE.store(1, Relaxed),
+            Some(prev) if prev != update::VERSION => NOTICE.store(2, Relaxed),
+            Some(_) => {}
         }
         settings::set_string("LastVersion", update::VERSION);
         update::start_background(hwnd);

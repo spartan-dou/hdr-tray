@@ -6,6 +6,10 @@
   Démarrer, désinstallation depuis Paramètres > Applications. C'est le format que les services
   informatiques savent déployer (Intune, GPO…). Une copie installée par MSI n'est pas dans
   %LOCALAPPDATA% : l'appli la traite comme non mise à jour automatiquement et se contente de prévenir.
+
+  Installation interactive (double-clic) : comme l'installeur NSIS, l'appli en cours est fermée avant
+  la copie, puis la nouvelle est lancée et inscrite au démarrage de Windows de l'utilisateur.
+  Un déploiement silencieux (/qn, Intune, GPO) ne lance rien et n'inscrit rien au démarrage.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="HDR Tray"
@@ -32,5 +36,17 @@
         </Component>
       </Directory>
     </StandardDirectory>
+
+    <!-- Séquence d'interface : elle ne tourne qu'en installation interactive, dans le processus de
+         l'utilisateur (non élevé, dans sa session) ; l'appli lancée écrit donc dans son HKCU. -->
+    <!-- Ferme la copie déjà installée (échec ignoré à la première installation : l'exe n'existe pas encore) -->
+    <CustomAction Id="CloseRunning" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]HDRTray.exe&quot; --quit" Return="ignore" />
+    <!-- Lance l'appli installée ; l'option enable-startup l'inscrit au démarrage de Windows -->
+    <CustomAction Id="LaunchApp" FileRef="AppExe" ExeCommand="--enable-startup" Return="asyncNoWait" />
+    <InstallUISequence>
+      <Custom Action="CloseRunning" Before="ExecuteAction" />
+      <Custom Action="LaunchApp" After="ExecuteAction" Condition="NOT Installed" />
+    </InstallUISequence>
   </Package>
 </Wix>
